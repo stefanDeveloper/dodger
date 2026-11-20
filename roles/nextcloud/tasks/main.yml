@@ -55,6 +55,7 @@
     hostname: "nextcloud_clamav"
     image: "clamav/clamav:stable_base"
     recreate: True
+    dns_servers: "{{ nextcloud_dns_servers }}"
     networks:
       - name: "{{ nextcloud_network_name }}"
         ipv4_address: "{{ nextcloud_clamav_ipv4_address }}"
@@ -66,9 +67,12 @@
   community.docker.docker_container: # 33:root
     name: "nextcloud"
     hostname: "nextcloud"
-    image: "nextcloud:latest"
+    # The persisted installation is on Nextcloud 35.
+    image: "nextcloud:35-apache"
+    pull: true
     restart_policy: unless-stopped
     recreate: true
+    dns_servers: "{{ nextcloud_dns_servers }}"
     networks:
       - name: "{{ nextcloud_network_name }}"
         ipv4_address: "{{ nextcloud_ipv4_address }}"

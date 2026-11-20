@@ -152,6 +152,9 @@
     restart_policy: always
     env:
       MODSEC_RULE_ENGINE: "{{ modsecurity_rule_engine }}"
+      # Temporary mitigation for coreruleset/modsecurity-crs-docker#502.
+      HTTP2: "off"
+      HTTP3: "off"
     networks:
       - name: "{{ modsecurity_network_name }}"
         ipv4_address: "{{ modsecurity_ipv4_address }}"

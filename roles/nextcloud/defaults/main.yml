@@ -3,6 +3,9 @@
 nextcloud_docker_path: "{{ dodger_dir }}/nextcloud"
 nextcloud_network_name: proxy
 nextcloud_network_subnet: 172.18.0.0/24
+nextcloud_dns_servers:
+  - 1.1.1.1
+  - 9.9.9.9
 
 nextcloud_postgres_username: nextcloud
 nextcloud_postgres_db: nextcloud
