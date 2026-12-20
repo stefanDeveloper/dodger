@@ -1,0 +1,81 @@
+---
+- name: Check pilot settings
+  ansible.builtin.assert:
+    that:
+      - nextcloud_domain is match('^[a-zA-Z0-9][a-zA-Z0-9.-]+$')
+      - nextcloud_mtls_client_ca_src | length > 0
+      - nextcloud_mtls_port | int > 1023
+      - nextcloud_mtls_port | int <= 65535
+    fail_msg: Set nextcloud_domain and a local PEM client CA path before enabling the pilot.
+
+- name: Create pilot configuration directory
+  ansible.builtin.file:
+    path: "{{ nextcloud_mtls_path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Install client CA certificate
+  ansible.builtin.copy:
+    src: "{{ nextcloud_mtls_client_ca_src }}"
+    dest: "{{ nextcloud_mtls_path }}/client-ca.pem"
+    mode: '0600'
+  register: nextcloud_mtls_ca
+
+- name: Install client certificate revocation list
+  ansible.builtin.copy:
+    src: "{{ nextcloud_mtls_client_crl_src }}"
+    dest: "{{ nextcloud_mtls_path }}/client-crl.pem"
+    mode: '0600'
+  when: nextcloud_mtls_client_crl_src | length > 0
+  register: nextcloud_mtls_crl
+
+- name: Render HAProxy configuration
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: "{{ nextcloud_mtls_path }}/haproxy.cfg"
+    mode: '0600'
+  register: nextcloud_mtls_config
+
+- name: Check HAProxy configuration in its container image
+  community.docker.docker_container:
+    name: nextcloud-mtls-config-check
+    image: "{{ nextcloud_mtls_image }}"
+    command: haproxy -c -f /pilot/haproxy.cfg
+    detach: false
+    cleanup: true
+    user: "0:0"
+    volumes: "{{ nextcloud_mtls_volumes }}"
+  vars:
+    nextcloud_mtls_volumes: &pilot_volumes
+      - "{{ nextcloud_mtls_path }}:/pilot:ro"
+      - "/etc/letsencrypt/live/{{ nextcloud_domain }}:/etc/letsencrypt/live/{{ nextcloud_domain }}:ro"
+      - "/etc/letsencrypt/archive/{{ nextcloud_domain }}:/etc/letsencrypt/archive/{{ nextcloud_domain }}:ro"
+
+- name: Start Nextcloud HAProxy pilot
+  community.docker.docker_container:
+    name: nextcloud-mtls
+    image: "{{ nextcloud_mtls_image }}"
+    command: haproxy -W -db -f /pilot/haproxy.cfg
+    user: "0:0"
+    restart_policy: unless-stopped
+    restart: "{{ nextcloud_mtls_ca.changed or nextcloud_mtls_crl.changed or nextcloud_mtls_config.changed }}"
+    networks:
+      - name: "{{ nextcloud_mtls_proxy_network }}"
+    published_ports:
+      - "{{ nextcloud_mtls_bind_address }}:{{ nextcloud_mtls_port }}:8443"
+    volumes: *pilot_volumes
+
+- name: Restart the pilot after its server certificate renews
+  ansible.builtin.copy:
+    dest: /etc/letsencrypt/renewal-hooks/deploy/nextcloud-mtls
+    mode: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      if [ "${RENEWED_LINEAGE:-}" = "/etc/letsencrypt/live/{{ nextcloud_domain }}" ]; then
+        if [ "$(docker inspect --format '{% raw %}{{.State.Running}}{% endraw %}' nextcloud-mtls 2>/dev/null)" = true ]; then
+          docker restart nextcloud-mtls >/dev/null
+        fi
+      fi

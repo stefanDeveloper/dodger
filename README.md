@@ -45,3 +45,53 @@ Replace your IP address in the `inventory.yml` and run the provided Ansible play
 ```bash
 ansible-playbook dodger_deploy.yml
 ```
+
+### Nextcloud client certificate pilot
+
+The optional pilot serves `https://<nextcloud_domain>:8443` through HAProxy
+and the existing Nginx/ModSecurity proxy. It uses the existing Let's Encrypt
+certificate and requires a client certificate during the TLS handshake.
+The regular HTTPS endpoint remains accessible under its existing policy.
+
+1. Prepare a dedicated client CA and issue one client-auth certificate per
+   device. Keep the CA signing key offline. Export each device identity as a
+   password-protected PKCS#12 bundle for import into the desktop client or iOS.
+2. In your private inventory, set `nextcloud_mtls_enabled: true` and
+   `nextcloud_mtls_client_ca_src` to the local path of the **public** CA PEM.
+   For certificate revocation, set `nextcloud_mtls_client_crl_src` to the
+   local path of a current PEM CRL and redeploy after updating it.
+3. Run `ansible-playbook nextcloud_mtls.yml`. For a LAN or internet pilot,
+   set `nextcloud_mtls_bind_address` to the server interface address and
+   allow or forward the pilot port as appropriate. By default it is bound
+   to server loopback and can be reached through an SSH port forward.
+4. From a pilot client, check that the first request below fails and the
+   second returns Nextcloud status JSON. Repeat the negative check with an
+   identity signed by a different CA.
+
+   ```sh
+   curl --fail-with-body https://nextcloud.example.de:8443/status.php
+   curl --fail-with-body --cert-type P12 --cert device.p12 https://nextcloud.example.de:8443/status.php
+   ```
+
+Test sign-in and sync on macOS and Ubuntu, plus sign-in and upload in the
+native iOS app. Check that login and WebDAV redirects retain the pilot port.
+Nginx sees HAProxy as the source for pilot requests, so its client-IP logs
+and IP-based rules see a shared address. To stop the pilot, run
+`docker stop nextcloud-mtls` on the server. Disabling the inventory flag
+skips pilot deployment.
+
+### Require client certificates on public Nextcloud HTTPS
+
+After testing the device identities, set `nextcloud_nginx_mtls_enabled: true`
+in private inventory and run `ansible-playbook nextcloud_nginx_mtls.yml`.
+The play uses the same public client CA and optional CRL as the pilot. It
+validates the running Nginx configuration before reloading it. From an
+external client, test the two pilot curl commands again with port `8443`
+omitted. Expect the request without a certificate to receive an Nginx error
+and the request with a valid identity to return Nextcloud status JSON.
+
+The HAProxy pilot's upstream connection also reaches this virtual host, so
+Nginx will reject pilot requests after cutover. Use the regular HTTPS URL
+with the device certificate and stop the pilot when testing is complete.
+To roll back, set `nextcloud_nginx_mtls_enabled: false` and rerun the same
+playbook. Rerun it after updating the CRL to load the new revocations.

@@ -42,6 +42,10 @@
     owner: 101
     group: 101
 
+- name: Install Nextcloud client trust
+  ansible.builtin.import_tasks: nextcloud_client_trust.yml
+  when: nextcloud_nginx_mtls_enabled | default(false) | bool
+
 - name: Copy proxy configurations
   ansible.builtin.template:
     src: "{{ domain.template | default(domain.name ~ '.conf') }}"

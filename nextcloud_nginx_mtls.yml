@@ -1,0 +1,48 @@
+---
+- name: Apply Nextcloud client certificate policy to the running Nginx
+  hosts: hypervisor
+  become: true
+  vars:
+    nextcloud_proxy_domain: "{{ domains | selectattr('name', 'equalto', nextcloud_domain) | first }}"
+    nextcloud_proxy_config: "{{ modsec_docker_path | default('/srv/modsecurity-nginx') }}/sites-enabled/{{ nextcloud_domain }}.conf"
+  tasks:
+    - name: Save the current Nextcloud virtual host
+      ansible.builtin.slurp:
+        src: "{{ nextcloud_proxy_config }}"
+      register: nextcloud_previous_config
+
+    - name: Install and validate the Nextcloud virtual host
+      block:
+        - name: Install client CA and revocation list
+          ansible.builtin.include_role:
+            name: modsecurity_nginx
+            tasks_from: nextcloud_client_trust.yml
+          when: nextcloud_nginx_mtls_enabled | default(false) | bool
+
+        - name: Render Nextcloud virtual host
+          ansible.builtin.template:
+            src: roles/modsecurity_nginx/templates/nextcloud.conf
+            dest: "{{ nextcloud_proxy_config }}"
+            mode: '0600'
+            owner: 101
+            group: 101
+
+        - name: Validate running Nginx configuration
+          ansible.builtin.command: docker exec modsecurity-nginx nginx -t
+          changed_when: false
+
+        - name: Reload Nginx
+          ansible.builtin.command: docker exec modsecurity-nginx nginx -s reload
+          changed_when: true
+      rescue:
+        - name: Restore the previous Nextcloud virtual host
+          ansible.builtin.copy:
+            content: "{{ nextcloud_previous_config.content | b64decode }}"
+            dest: "{{ nextcloud_proxy_config }}"
+            mode: '0600'
+            owner: 101
+            group: 101
+
+        - name: Report unsuccessful Nginx cutover
+          ansible.builtin.fail:
+            msg: The Nextcloud virtual host was restored after the Nginx cutover failed.

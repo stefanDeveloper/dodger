@@ -1,0 +1,10 @@
+---
+nextcloud_mtls_enabled: false
+nextcloud_mtls_bind_address: "127.0.0.1"
+nextcloud_mtls_port: 8443
+nextcloud_mtls_path: /srv/nextcloud-mtls
+nextcloud_mtls_image: haproxy:3.2
+nextcloud_mtls_proxy_network: "{{ modsecurity_network_name | default('proxy') }}"
+nextcloud_mtls_backend: "{{ modsecurity_ipv4_address | default('172.18.0.7') }}"
+nextcloud_mtls_client_ca_src: ""
+nextcloud_mtls_client_crl_src: ""

@@ -1,0 +1,14 @@
+---
+- name: Install Nextcloud client trust files
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ modsec_docker_path }}/sites-enabled/{{ item.name }}"
+    mode: '0600'
+    owner: 101
+    group: 101
+  loop:
+    - src: "{{ nextcloud_mtls_client_ca_src }}"
+      name: nextcloud-client-ca.pem
+    - src: "{{ nextcloud_mtls_client_crl_src | default('') }}"
+      name: nextcloud-client-crl.pem
+  when: item.name == 'nextcloud-client-ca.pem' or item.src | length > 0

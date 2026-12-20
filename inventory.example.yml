@@ -27,6 +27,13 @@ all:
           domain: "example.de"
 
           nextcloud_domain: "nextcloud.example.de"
+          # Optional pilot deployed by nextcloud_mtls.yml.
+          nextcloud_mtls_enabled: false
+          nextcloud_nginx_mtls_enabled: false
+          nextcloud_mtls_bind_address: "127.0.0.1"
+          nextcloud_mtls_port: 8443
+          nextcloud_mtls_client_ca_src: ""
+          nextcloud_mtls_client_crl_src: ""
           jellyfin_domain: "jellyfin.example.de"
           nextcloud_admin_password:
           nextcloud_postgres_password:

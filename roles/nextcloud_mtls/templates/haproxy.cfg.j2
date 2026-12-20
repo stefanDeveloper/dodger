@@ -1,0 +1,23 @@
+global
+    user haproxy
+    group haproxy
+    log stdout format raw local0
+
+crt-store
+    load crt "/etc/letsencrypt/live/{{ nextcloud_domain }}/fullchain.pem" key "/etc/letsencrypt/live/{{ nextcloud_domain }}/privkey.pem" alias "nextcloud"
+
+defaults
+    mode http
+    log global
+    option httplog
+    timeout connect 5s
+    timeout client 5m
+    timeout server 5m
+
+frontend nextcloud_mtls
+    bind :8443 ssl crt @/nextcloud ssl-min-ver TLSv1.2 ca-file /pilot/client-ca.pem verify required{% if nextcloud_mtls_client_crl_src | length > 0 %} crl-file /pilot/client-crl.pem{% endif +%}
+    http-request deny unless { req.hdr(host) -i {{ nextcloud_domain }}:{{ nextcloud_mtls_port }} }
+    default_backend nextcloud_nginx
+
+backend nextcloud_nginx
+    server nginx {{ nextcloud_mtls_backend }}:443 ssl sni str({{ nextcloud_domain }}) verify required verifyhost {{ nextcloud_domain }} ca-file /etc/ssl/certs/ca-certificates.crt

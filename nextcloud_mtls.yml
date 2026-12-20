@@ -1,0 +1,7 @@
+---
+- name: Deploy Nextcloud mutual TLS pilot
+  hosts: hypervisor
+  become: true
+  roles:
+    - name: nextcloud_mtls
+      when: nextcloud_mtls_enabled | bool
