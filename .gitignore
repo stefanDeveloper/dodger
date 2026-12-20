@@ -9,3 +9,5 @@ wordpress
 pw_vault.txt
 inventory.yml
 /.nextcloud-mtls/
+
+/Nextcloud-DAV.mobileconfig

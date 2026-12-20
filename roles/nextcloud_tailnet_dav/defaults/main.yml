@@ -1,0 +1,7 @@
+---
+nextcloud_tailnet_dav_port: 8444
+nextcloud_tailnet_dav_local_port: 18444
+nextcloud_tailnet_dav_dir: /srv/nextcloud-tailnet-dav
+nextcloud_tailnet_dav_network: "{{ nextcloud_network_name | default('proxy') }}"
+nextcloud_tailnet_dav_backend: "{{ nextcloud_ipv4_address | default('172.18.0.10') }}"
+nextcloud_tailnet_dav_profile: "{{ playbook_dir }}/Nextcloud-DAV.mobileconfig"

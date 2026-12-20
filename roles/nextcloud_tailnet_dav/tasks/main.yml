@@ -1,0 +1,170 @@
+---
+- name: Check profile settings
+  ansible.builtin.assert:
+    that:
+      - nextcloud_tailnet_dav_username | default('') | length > 0
+      - nextcloud_tailnet_dav_port | int > 0
+      - nextcloud_tailnet_dav_port | int <= 65535
+      - nextcloud_tailnet_dav_local_port | int > 1023
+      - nextcloud_tailnet_dav_local_port | int <= 65535
+    fail_msg: Set nextcloud_tailnet_dav_username to your Nextcloud login.
+
+- name: Check for the installed Tailscale CLI
+  ansible.builtin.stat:
+    path: /usr/bin/tailscale
+  register: nextcloud_tailnet_cli
+
+- name: Install Tailscale from its stable package repository
+  when: not nextcloud_tailnet_cli.stat.exists
+  block:
+    - name: Check that the host supports the automated installation
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution in ['Debian', 'Ubuntu']
+        fail_msg: Install Tailscale for this distribution before running the DAV play again.
+
+    - name: Download the Tailscale package signing key
+      ansible.builtin.get_url:
+        url: "{{ nextcloud_tailnet_package_source }}/{{ ansible_facts.distribution_release }}.noarmor.gpg"
+        dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+        mode: '0644'
+
+    - name: Add the Tailscale APT source
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/tailscale.list
+        mode: '0644'
+        content: |
+          deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] {{ nextcloud_tailnet_package_source }} {{ ansible_facts.distribution_release }} main
+
+    - name: Install Tailscale
+      ansible.builtin.apt:
+        name: tailscale
+        state: present
+        update_cache: true
+  vars:
+    nextcloud_tailnet_package_source: "https://pkgs.tailscale.com/stable/{{ ansible_facts.distribution | lower }}"
+
+- name: Start Tailscale
+  ansible.builtin.service:
+    name: tailscaled
+    state: started
+    enabled: true
+
+- name: Read Tailscale enrollment
+  ansible.builtin.command: tailscale status --json
+  register: nextcloud_tailnet_status
+  changed_when: false
+  failed_when: nextcloud_tailnet_status.rc != 0 and not (nextcloud_tailnet_status.stdout | trim).startswith('{')
+
+- name: Require tailnet enrollment before configuring DAV
+  ansible.builtin.assert:
+    that:
+      - (nextcloud_tailnet_status.stdout | from_json).BackendState == 'Running'
+    fail_msg: Run sudo tailscale up on the hypervisor, approve the sign-in link, then rerun this play.
+
+- name: Read current Tailscale Serve configuration
+  ansible.builtin.command: tailscale serve status --json
+  register: nextcloud_tailnet_serve
+  changed_when: false
+
+- name: Identify the private HTTPS hostname
+  ansible.builtin.set_fact:
+    nextcloud_tailnet_dav_host: "{{ (nextcloud_tailnet_status.stdout | from_json).Self.DNSName | regex_replace('[.]$', '') }}"
+
+- name: Check that the selected port is available for private DAV
+  ansible.builtin.assert:
+    that:
+      - nextcloud_tailnet_dav_host is match('^[a-zA-Z0-9][a-zA-Z0-9.-]+[.]ts[.]net$')
+      - not (nextcloud_tailnet_serve_config.AllowFunnel | default({})).get(nextcloud_tailnet_dav_authority, false)
+      - >-
+        (nextcloud_tailnet_dav_port | string) not in (nextcloud_tailnet_serve_config.TCP | default({}))
+        or (nextcloud_tailnet_serve_config.Web | default({})).get(nextcloud_tailnet_dav_authority, {}).get('Handlers', {})
+        == {'/': {'Proxy': nextcloud_tailnet_dav_target}}
+    fail_msg: Enroll the server in Tailscale and choose a Serve port dedicated to private DAV.
+  vars:
+    nextcloud_tailnet_serve_config: "{{ nextcloud_tailnet_serve.stdout | from_json | default({}, true) }}"
+    nextcloud_tailnet_dav_authority: "{{ nextcloud_tailnet_dav_host }}:{{ nextcloud_tailnet_dav_port }}"
+    nextcloud_tailnet_dav_target: "http://127.0.0.1:{{ nextcloud_tailnet_dav_local_port }}"
+
+- name: Read Nextcloud trusted domains
+  ansible.builtin.command: docker exec -u www-data nextcloud php occ config:system:get trusted_domains
+  register: nextcloud_tailnet_trusted_domains
+  changed_when: false
+
+- name: Add the Tailscale hostname to Nextcloud trusted domains
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - -u
+      - www-data
+      - nextcloud
+      - php
+      - occ
+      - config:system:set
+      - trusted_domains
+      - --type=json
+      - "--value={{ (nextcloud_tailnet_trusted_domains.stdout_lines + [nextcloud_tailnet_dav_host]) | to_json }}"
+  when: nextcloud_tailnet_dav_host not in nextcloud_tailnet_trusted_domains.stdout_lines
+
+- name: Create the private DAV proxy directory
+  ansible.builtin.file:
+    path: "{{ nextcloud_tailnet_dav_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Render the private DAV proxy configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: "{{ nextcloud_tailnet_dav_dir }}/default.conf"
+    mode: '0644'
+  register: nextcloud_tailnet_proxy_config
+
+- name: Run the DAV proxy on host loopback
+  community.docker.docker_container:
+    name: nextcloud-tailnet-dav
+    image: nginx:stable-alpine
+    restart_policy: unless-stopped
+    recreate: "{{ nextcloud_tailnet_proxy_config.changed }}"
+    networks:
+      - name: "{{ nextcloud_tailnet_dav_network }}"
+    published_ports:
+      - "127.0.0.1:{{ nextcloud_tailnet_dav_local_port }}:8080"
+    volumes:
+      - "{{ nextcloud_tailnet_dav_dir }}/default.conf:/etc/nginx/conf.d/default.conf:ro"
+
+- name: Serve DAV privately over Tailscale HTTPS
+  ansible.builtin.command:
+    argv:
+      - timeout
+      - --kill-after=5s
+      - 30s
+      - tailscale
+      - serve
+      - --bg
+      - "--https={{ nextcloud_tailnet_dav_port }}"
+      - "http://127.0.0.1:{{ nextcloud_tailnet_dav_local_port }}"
+  register: nextcloud_tailnet_serve_start
+  failed_when: nextcloud_tailnet_serve_start.rc not in [0, 124, 137]
+  changed_when: nextcloud_tailnet_serve_start.rc == 0
+  when: (nextcloud_tailnet_dav_port | string) not in ((nextcloud_tailnet_serve.stdout | from_json | default({}, true)).TCP | default({}))
+
+- name: Explain how to unblock Tailscale Serve
+  ansible.builtin.fail:
+    msg: >-
+      Tailscale Serve timed out. Check that MagicDNS and HTTPS Certificates are enabled
+      in the tailnet DNS settings. If Serve asks for approval, open the URL it printed,
+      then rerun the play. Check tailscale serve status and the tailscaled journal if
+      the settings are already enabled.
+      Output: {{ nextcloud_tailnet_serve_start.stdout | default('') }}
+      {{ nextcloud_tailnet_serve_start.stderr | default('') }}
+  when:
+    - nextcloud_tailnet_serve_start.rc | default(0) in [124, 137]
+
+- name: Generate the iPhone profile locally
+  ansible.builtin.template:
+    src: Nextcloud-DAV.mobileconfig.j2
+    dest: "{{ nextcloud_tailnet_dav_profile }}"
+    mode: '0600'
+  delegate_to: localhost
+  become: false

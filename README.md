@@ -95,3 +95,29 @@ Nginx will reject pilot requests after cutover. Use the regular HTTPS URL
 with the device certificate and stop the pilot when testing is complete.
 To roll back, set `nextcloud_nginx_mtls_enabled: false` and rerun the same
 playbook. Rerun it after updating the CRL to load the new revocations.
+
+### Private Contacts and Calendar sync over Tailscale
+
+The play installs Tailscale on Debian or Ubuntu if needed. If the hypervisor
+is not enrolled yet, run `sudo tailscale up` there and approve the sign-in
+link before rerunning the play. Install Tailscale on the iPhone, join the same
+tailnet, and enable MagicDNS and HTTPS certificates in the tailnet's DNS settings.
+
+Set `nextcloud_tailnet_dav_username` to your Nextcloud login in your private
+inventory, then run `ansible-playbook nextcloud_tailnet_dav.yml`. It discovers
+the hypervisor's Tailscale DNS name and uses Tailscale Serve on port 8444.
+The DAV proxy binds to host loopback. The public Nextcloud endpoint continues
+to require client certificates.
+
+The play generates `Nextcloud-DAV.mobileconfig` on your Ansible controller.
+With Tailscale connected on the iPhone, send the profile via AirDrop, open
+it, and install it from Settings. The profile configures Apple Contacts and
+Calendar. Enter a Nextcloud app password when iOS asks. You can create one
+under Nextcloud's personal Security settings. Keep the existing accounts
+until you have confirmed the new ones can sync, then remove the old account
+entries to avoid showing duplicate contacts or calendars.
+
+Verify both a contact edit and a calendar event reach Nextcloud, and test
+with Tailscale disconnected to confirm the private endpoint is unreachable.
+To disable the endpoint, run `sudo tailscale serve --https=8444 off` on the
+hypervisor, using your configured port if you changed it.

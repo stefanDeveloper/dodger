@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadVersion</key><integer>1</integer>
+  <key>PayloadDisplayName</key><string>Nextcloud Contacts and Calendar</string>
+  <key>PayloadIdentifier</key><string>nextcloud.tailnet.dav</string>
+  <key>PayloadUUID</key><string>89E04456-358E-443F-95DF-73C2F14E9702</string>
+  <key>PayloadContent</key>
+  <array>
+{% for service, label, uuid in [('CardDAV', 'Contacts', 'EB8AFBB9-E1E7-4414-83B6-A83797B285E8'), ('CalDAV', 'Calendar', '4BB09066-849B-46C0-84DB-7AA6F0F644E4')] %}
+    <dict>
+      <key>PayloadType</key><string>com.apple.{{ service | lower }}.account</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>PayloadDisplayName</key><string>Nextcloud {{ label }}</string>
+      <key>PayloadIdentifier</key><string>nextcloud.tailnet.dav.{{ service | lower }}</string>
+      <key>PayloadUUID</key><string>{{ uuid }}</string>
+      <key>{{ service }}AccountDescription</key><string>Nextcloud {{ label }}</string>
+      <key>{{ service }}HostName</key><string>{{ nextcloud_tailnet_dav_host | e }}</string>
+      <key>{{ service }}Port</key><integer>{{ nextcloud_tailnet_dav_port | int }}</integer>
+      <key>{{ service }}UseSSL</key><true/>
+      <key>{{ service }}Username</key><string>{{ nextcloud_tailnet_dav_username | e }}</string>
+      <key>{{ service }}PrincipalURL</key><string>https://{{ nextcloud_tailnet_dav_host | e }}:{{ nextcloud_tailnet_dav_port | int }}/remote.php/dav/principals/users/{{ nextcloud_tailnet_dav_username | urlencode | replace('/', '%2F') | e }}/</string>
+    </dict>
+{% endfor %}
+  </array>
+</dict>
+</plist>
