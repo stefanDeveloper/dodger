@@ -9,6 +9,12 @@
       - nextcloud_tailnet_dav_local_port | int <= 65535
     fail_msg: Set nextcloud_tailnet_dav_username to your Nextcloud login.
 
+- name: Validate the optional Zotero sync account name
+  ansible.builtin.assert:
+    that:
+      - nextcloud_tailnet_dav_zotero_username | default('') is match('^[a-zA-Z0-9_-]*$')
+    fail_msg: The Zotero sync account name must contain only letters, digits, underscores, or hyphens.
+
 - name: Check for the installed Tailscale CLI
   ansible.builtin.stat:
     path: /usr/bin/tailscale

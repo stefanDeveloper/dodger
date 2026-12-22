@@ -33,6 +33,7 @@ all:
           nextcloud_collabora_enabled: false
           # Set in private inventory to deploy nextcloud_tailnet_dav.yml.
           nextcloud_tailnet_dav_username: ""
+          nextcloud_tailnet_dav_zotero_username: ""
           nextcloud_mtls_bind_address: "127.0.0.1"
           nextcloud_mtls_port: 8443
           nextcloud_mtls_client_ca_src: ""
