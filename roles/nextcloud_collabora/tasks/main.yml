@@ -1,0 +1,36 @@
+---
+- name: Run Collabora CODE on the Docker proxy network
+  community.docker.docker_container:
+    name: nextcloud-collabora
+    image: "{{ nextcloud_collabora_image }}"
+    restart_policy: unless-stopped
+    networks:
+      - name: "{{ nextcloud_collabora_network }}"
+        ipv4_address: "{{ nextcloud_collabora_ipv4_address }}"
+    env:
+      aliasgroup1: "http://{{ nextcloud_collabora_callback_host }}:80"
+      extra_params: >-
+        --o:ssl.enable=false --o:ssl.termination=true
+        --o:server_name={{ nextcloud_domain }}
+        --o:admin_console.enable=false
+
+- name: Verify that Collabora advertises the public HTTPS editor URL
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - nextcloud
+      - curl
+      - --fail
+      - --silent
+      - --show-error
+      - --max-time
+      - "5"
+      - "http://{{ nextcloud_collabora_ipv4_address }}:9980/hosting/discovery"
+  register: nextcloud_collabora_discovery
+  until: >-
+    nextcloud_collabora_discovery.rc == 0 and
+    ('https://' ~ nextcloud_domain ~ '/browser/') in nextcloud_collabora_discovery.stdout
+  retries: 12
+  delay: 5
+  changed_when: false

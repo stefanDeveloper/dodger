@@ -1,0 +1,28 @@
+---
+- name: Start the internal Collabora service
+  hosts: hypervisor
+  become: true
+  tasks:
+    - name: Confirm the existing Nextcloud virtual host uses client certificates
+      ansible.builtin.assert:
+        that:
+          - nextcloud_nginx_mtls_enabled | default(false) | bool
+        fail_msg: Enable the Nextcloud Nginx client certificate policy before deploying Collabora.
+
+    - name: Start and check Collabora
+      ansible.builtin.include_role:
+        name: nextcloud_collabora
+
+- name: Enable the Collabora paths on the Nextcloud virtual host
+  ansible.builtin.import_playbook: nextcloud_nginx_mtls.yml
+  vars:
+    nextcloud_collabora_enabled: true
+
+- name: Connect Nextcloud Office to Collabora
+  hosts: hypervisor
+  become: true
+  tasks:
+    - name: Configure Nextcloud Office
+      ansible.builtin.include_role:
+        name: nextcloud_collabora
+        tasks_from: configure.yml

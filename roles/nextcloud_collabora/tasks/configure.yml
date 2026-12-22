@@ -1,0 +1,65 @@
+---
+- name: Read Nextcloud trusted domains
+  ansible.builtin.command: docker exec -u www-data nextcloud php occ config:system:get trusted_domains
+  register: nextcloud_collabora_trusted_domains
+  changed_when: false
+
+- name: Trust the internal Nextcloud callback address
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - -u
+      - www-data
+      - nextcloud
+      - php
+      - occ
+      - config:system:set
+      - trusted_domains
+      - --type=json
+      - "--value={{ (nextcloud_collabora_trusted_domains.stdout_lines + [nextcloud_collabora_callback_host]) | to_json }}"
+  when: nextcloud_collabora_callback_host not in nextcloud_collabora_trusted_domains.stdout_lines
+
+- name: Read installed Nextcloud apps
+  ansible.builtin.command: docker exec -u www-data nextcloud php occ app:list --output=json
+  register: nextcloud_collabora_apps
+  changed_when: false
+
+- name: Install Nextcloud Office
+  ansible.builtin.command: docker exec -u www-data nextcloud php occ app:install richdocuments
+  when:
+    - "'richdocuments' not in (nextcloud_collabora_apps.stdout | from_json).enabled"
+    - "'richdocuments' not in (nextcloud_collabora_apps.stdout | from_json).disabled"
+
+- name: Enable Nextcloud Office if already installed
+  ansible.builtin.command: docker exec -u www-data nextcloud php occ app:enable richdocuments
+  when: "'richdocuments' in (nextcloud_collabora_apps.stdout | from_json).disabled"
+
+- name: Read current Nextcloud Office settings
+  ansible.builtin.command: docker exec -u www-data nextcloud php occ config:list richdocuments --output=json
+  register: nextcloud_collabora_settings
+  changed_when: false
+
+- name: Set internal and browser URLs and restrict WOPI callbacks to Collabora
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - -u
+      - www-data
+      - nextcloud
+      - php
+      - occ
+      - config:app:set
+      - richdocuments
+      - "{{ item.key }}"
+      - "--value={{ item.value }}"
+  loop: "{{ nextcloud_collabora_config | dict2items }}"
+  when: nextcloud_collabora_current.get(item.key) != item.value
+  vars:
+    nextcloud_collabora_current: "{{ (nextcloud_collabora_settings.stdout | from_json).apps.richdocuments | default({}) }}"
+    nextcloud_collabora_config:
+      wopi_allowlist: "{{ nextcloud_collabora_ipv4_address }}"
+      wopi_callback_url: "http://{{ nextcloud_collabora_callback_host }}"
+      public_wopi_url: "https://{{ nextcloud_domain }}"
+      wopi_url: "http://{{ nextcloud_collabora_ipv4_address }}:9980"

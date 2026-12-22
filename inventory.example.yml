@@ -30,6 +30,7 @@ all:
           # Optional pilot deployed by nextcloud_mtls.yml.
           nextcloud_mtls_enabled: false
           nextcloud_nginx_mtls_enabled: false
+          nextcloud_collabora_enabled: false
           # Set in private inventory to deploy nextcloud_tailnet_dav.yml.
           nextcloud_tailnet_dav_username: ""
           nextcloud_mtls_bind_address: "127.0.0.1"

@@ -121,3 +121,20 @@ Verify both a contact edit and a calendar event reach Nextcloud, and test
 with Tailscale disconnected to confirm the private endpoint is unreachable.
 To disable the endpoint, run `sudo tailscale serve --https=8444 off` on the
 hypervisor, using your configured port if you changed it.
+
+### Nextcloud Office with Collabora
+
+Run `ansible-playbook nextcloud_collabora.yml` to deploy Collabora CODE on
+the existing Docker proxy network and configure Nextcloud Office. The default
+Collabora address is `172.18.0.12`; set `nextcloud_collabora_ipv4_address`
+in inventory if that address is already in use. Set
+`nextcloud_collabora_enabled: true` in inventory to retain the editor paths
+when rerendering Nginx through the regular deployment.
+
+The browser uses the existing HTTPS hostname and client certificate.
+Nextcloud and Collabora use internal Docker addresses for discovery and
+WOPI callbacks, and Nextcloud Office allows callbacks from the Collabora
+address. The play checks discovery before reloading the public virtual host.
+
+From a browser with the client certificate, open a document in Nextcloud
+Files, edit and save it, then reopen it to confirm the change persisted.

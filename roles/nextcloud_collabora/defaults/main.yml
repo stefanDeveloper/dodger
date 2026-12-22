@@ -1,0 +1,5 @@
+---
+nextcloud_collabora_image: collabora/code:latest
+nextcloud_collabora_ipv4_address: 172.18.0.12
+nextcloud_collabora_network: "{{ nextcloud_network_name | default('proxy') }}"
+nextcloud_collabora_callback_host: "{{ nextcloud_ipv4_address | default('172.18.0.10') }}"
