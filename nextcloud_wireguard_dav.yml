@@ -1,0 +1,6 @@
+---
+- name: Deploy WireGuard and private Nextcloud DAV
+  hosts: hypervisor
+  become: true
+  roles:
+    - nextcloud_wireguard_dav

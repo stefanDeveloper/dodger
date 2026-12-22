@@ -1,0 +1,127 @@
+---
+- name: Check private DAV settings
+  ansible.builtin.assert:
+    that:
+      - nextcloud_wireguard_dav_username | default('') | length > 0
+      - nextcloud_wireguard_dav_zotero_username | default('') is match('^[a-zA-Z0-9_-]*$')
+      - nextcloud_wireguard_dav_host is match('^[a-zA-Z0-9][a-zA-Z0-9.-]+$')
+
+- name: Configure and obtain the HTTP-01 certificate
+  ansible.builtin.import_tasks: acme.yml
+
+- name: Read Nextcloud trusted domains
+  ansible.builtin.command: docker exec -u www-data nextcloud php occ config:system:get trusted_domains
+  register: nextcloud_wireguard_dav_trusted_domains
+  changed_when: false
+
+- name: Add the WireGuard DAV hostname to Nextcloud trusted domains
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - -u
+      - www-data
+      - nextcloud
+      - php
+      - occ
+      - config:system:set
+      - trusted_domains
+      - --type=json
+      - "--value={{ (nextcloud_wireguard_dav_trusted_domains.stdout_lines + [nextcloud_wireguard_dav_host]) | to_json }}"
+  when: nextcloud_wireguard_dav_host not in nextcloud_wireguard_dav_trusted_domains.stdout_lines
+
+- name: Create the WireGuard DAV proxy directory
+  ansible.builtin.file:
+    path: /srv/nextcloud-wireguard-dav
+    state: directory
+    mode: '0755'
+
+- name: Render the WireGuard DAV proxy
+  ansible.builtin.template:
+    src: "nginx.conf.j2"
+    dest: /srv/nextcloud-wireguard-dav/default.conf
+    mode: '0644'
+  register: nextcloud_wireguard_proxy
+
+- name: Run the DAV proxy on the WireGuard address
+  community.docker.docker_container:
+    name: nextcloud-wireguard-dav
+    image: nginx:stable-alpine
+    restart_policy: "no"
+    recreate: "{{ nextcloud_wireguard_proxy.changed }}"
+    network_mode: host
+    volumes:
+      - /srv/nextcloud-wireguard-dav/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - "{{ nextcloud_wireguard_dav_certificate_dir }}:{{ nextcloud_wireguard_dav_certificate_dir }}:ro"
+      - "{{ nextcloud_wireguard_dav_certbot_dir }}/archive/{{ nextcloud_wireguard_dav_host }}:{{ nextcloud_wireguard_dav_certbot_dir }}/archive/{{ nextcloud_wireguard_dav_host }}:ro"
+
+- name: Validate the running DAV proxy configuration
+  ansible.builtin.command: docker exec nextcloud-wireguard-dav nginx -t
+  changed_when: false
+
+- name: Allow HTTPS from WireGuard peers when UFW is active
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: wg-dav
+    from_ip: "{{ nextcloud_wireguard_prefix }}.0/24"
+    to_ip: "{{ nextcloud_wireguard_address }}"
+    port: "{{ nextcloud_wireguard_dav_port }}"
+    proto: tcp
+    comment: Nextcloud WireGuard DAV
+  when: "'Status: active' in nextcloud_wireguard_ufw.stdout"
+
+- name: Start the DAV container after WireGuard on boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nextcloud-wireguard-dav.service
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Nextcloud DAV proxy for WireGuard
+      Requires=docker.service wg-quick@wg-dav.service
+      After=docker.service wg-quick@wg-dav.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/bin/docker start nextcloud-wireguard-dav
+      ExecStop=/usr/bin/docker stop nextcloud-wireguard-dav
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable the private DAV service
+  ansible.builtin.systemd_service:
+    name: nextcloud-wireguard-dav
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: Reload DAV after its certificate renews
+  ansible.builtin.copy:
+    dest: "{{ nextcloud_wireguard_dav_certbot_dir }}/renewal-hooks/deploy/nextcloud-wireguard-dav"
+    mode: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      if [ "${RENEWED_LINEAGE:-}" = "{{ nextcloud_wireguard_dav_certificate_dir }}" ]; then
+        docker exec nextcloud-wireguard-dav nginx -s reload
+      fi
+
+- name: Schedule daily HTTP-01 certificate renewal
+  ansible.builtin.cron:
+    name: Nextcloud WireGuard DAV certificate
+    minute: '30'
+    hour: '3'
+    job: >-
+      certbot renew --quiet --config-dir {{ nextcloud_wireguard_dav_certbot_dir | quote }}
+      --work-dir {{ (nextcloud_wireguard_dav_certbot_dir ~ '/work') | quote }}
+      --logs-dir {{ (nextcloud_wireguard_dav_certbot_dir ~ '/logs') | quote }}
+
+- name: Generate the WireGuard Contacts and Calendar profile
+  ansible.builtin.template:
+    src: "Nextcloud-DAV.mobileconfig.j2"
+    dest: "{{ nextcloud_wireguard_output }}/Nextcloud-DAV.mobileconfig"
+    mode: '0600'
+  delegate_to: localhost
+  become: false

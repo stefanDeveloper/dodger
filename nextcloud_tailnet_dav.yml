@@ -1,6 +1,0 @@
----
-- name: Deploy private Nextcloud Contacts and Calendar sync
-  hosts: hypervisor
-  become: true
-  roles:
-    - nextcloud_tailnet_dav

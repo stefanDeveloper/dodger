@@ -1,0 +1,97 @@
+---
+- name: Install WireGuard tools
+  ansible.builtin.apt:
+    name: wireguard-tools
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the WireGuard key storage directory
+  ansible.builtin.file:
+    path: /etc/wireguard/dodger-keys
+    state: directory
+    mode: '0700'
+
+- name: Generate persistent WireGuard identities
+  ansible.builtin.shell:
+    cmd: |
+      umask 077
+      wg genkey > "$KEY_PATH.new" && mv "$KEY_PATH.new" "$KEY_PATH"
+    creates: "/etc/wireguard/dodger-keys/{{ item }}.key"
+  environment:
+    KEY_PATH: "/etc/wireguard/dodger-keys/{{ item }}.key"
+  loop: "{{ ['server'] + (nextcloud_wireguard_peers | map(attribute='name') | list) }}"
+  no_log: true
+
+- name: Read the private WireGuard identities
+  ansible.builtin.slurp:
+    src: "/etc/wireguard/dodger-keys/{{ item }}.key"
+  loop: "{{ ['server'] + (nextcloud_wireguard_peers | map(attribute='name') | list) }}"
+  register: nextcloud_wireguard_private
+  no_log: true
+
+- name: Derive the WireGuard public keys
+  ansible.builtin.command:
+    cmd: wg pubkey
+    stdin: "{{ item.content | b64decode | trim }}"
+  loop: "{{ nextcloud_wireguard_private.results }}"
+  register: nextcloud_wireguard_public
+  changed_when: false
+  no_log: true
+
+- name: Write the WireGuard server configuration
+  ansible.builtin.template:
+    src: server.conf.j2
+    dest: /etc/wireguard/wg-dav.conf
+    mode: '0600'
+  register: nextcloud_wireguard_server_config
+  no_log: true
+
+- name: Enable the WireGuard tunnel
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg-dav
+    enabled: true
+    state: "{{ 'restarted' if nextcloud_wireguard_server_config.changed else 'started' }}"
+
+- name: Check whether UFW is active
+  ansible.builtin.command: ufw status
+  environment:
+    LC_ALL: C
+  register: nextcloud_wireguard_ufw
+  changed_when: false
+  failed_when: nextcloud_wireguard_ufw.rc not in [0, 2]
+
+- name: Allow inbound WireGuard UDP when UFW is active
+  community.general.ufw:
+    rule: allow
+    port: "{{ nextcloud_wireguard_port }}"
+    proto: udp
+    comment: Nextcloud WireGuard
+  when: "'Status: active' in nextcloud_wireguard_ufw.stdout"
+
+- name: Configure DNS for WireGuard clients
+  ansible.builtin.import_tasks: dns.yml
+
+- name: Create the local client configuration directory
+  ansible.builtin.file:
+    path: "{{ nextcloud_wireguard_output }}"
+    state: directory
+    mode: '0700'
+  delegate_to: localhost
+  become: false
+
+- name: Export a configuration for each WireGuard client
+  ansible.builtin.template:
+    src: client.conf.j2
+    dest: "{{ nextcloud_wireguard_output }}/{{ item.name }}.conf"
+    mode: '0600'
+  loop: "{{ nextcloud_wireguard_peers }}"
+  loop_control:
+    index_var: nextcloud_wireguard_peer_index
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Configure private HTTPS DAV
+  ansible.builtin.import_tasks: dav.yml
+  tags: [wireguard_dav_https]

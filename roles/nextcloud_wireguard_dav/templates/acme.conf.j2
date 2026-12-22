@@ -1,0 +1,15 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ nextcloud_wireguard_dav_host }};
+
+    location ~ ^/[.]well-known/acme-challenge/[A-Za-z0-9_-]+$ {
+        root /etc/nginx/sites-enabled/wireguard-dav-acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 404;
+    }
+}

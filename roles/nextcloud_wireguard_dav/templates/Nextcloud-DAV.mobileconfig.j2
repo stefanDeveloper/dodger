@@ -17,11 +17,11 @@
       <key>PayloadIdentifier</key><string>nextcloud.tailnet.dav.{{ service | lower }}</string>
       <key>PayloadUUID</key><string>{{ uuid }}</string>
       <key>{{ service }}AccountDescription</key><string>Nextcloud {{ label }}</string>
-      <key>{{ service }}HostName</key><string>{{ nextcloud_tailnet_dav_host | e }}</string>
-      <key>{{ service }}Port</key><integer>{{ nextcloud_tailnet_dav_port | int }}</integer>
+      <key>{{ service }}HostName</key><string>{{ nextcloud_wireguard_dav_host | e }}</string>
+      <key>{{ service }}Port</key><integer>{{ nextcloud_wireguard_dav_port | int }}</integer>
       <key>{{ service }}UseSSL</key><true/>
-      <key>{{ service }}Username</key><string>{{ nextcloud_tailnet_dav_username | e }}</string>
-      <key>{{ service }}PrincipalURL</key><string>https://{{ nextcloud_tailnet_dav_host | e }}:{{ nextcloud_tailnet_dav_port | int }}/remote.php/dav/principals/users/{{ nextcloud_tailnet_dav_username | urlencode | replace('/', '%2F') | e }}/</string>
+      <key>{{ service }}Username</key><string>{{ nextcloud_wireguard_dav_username | e }}</string>
+      <key>{{ service }}PrincipalURL</key><string>https://{{ nextcloud_wireguard_dav_host | e }}:{{ nextcloud_wireguard_dav_port | int }}/remote.php/dav/principals/users/{{ nextcloud_wireguard_dav_username | urlencode | replace('/', '%2F') | e }}/</string>
     </dict>
 {% endfor %}
   </array>

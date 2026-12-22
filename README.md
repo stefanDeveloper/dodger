@@ -47,8 +47,8 @@ ansible-playbook dodger_deploy.yml
 ```
 
 On an existing hypervisor, this also applies the enabled Nginx mTLS and
-Collabora configuration, then deploys private DAV when
-`nextcloud_tailnet_dav_username` is set. Collabora includes the Nginx reload.
+Collabora configuration, then deploys private WireGuard DAV when
+`nextcloud_wireguard_dav_enabled` is set. Collabora includes the Nginx reload.
 The main deployment runs the HAProxy pilot only while Nginx mTLS is disabled.
 The focused playbooks below can still be run individually.
 
@@ -102,32 +102,6 @@ with the device certificate and stop the pilot when testing is complete.
 To roll back, set `nextcloud_nginx_mtls_enabled: false` and rerun the same
 playbook. Rerun it after updating the CRL to load the new revocations.
 
-### Private Contacts and Calendar sync over Tailscale
-
-The play installs Tailscale on Debian or Ubuntu if needed. If the hypervisor
-is not enrolled yet, run `sudo tailscale up` there and approve the sign-in
-link before rerunning the play. Install Tailscale on the iPhone, join the same
-tailnet, and enable MagicDNS and HTTPS certificates in the tailnet's DNS settings.
-
-Set `nextcloud_tailnet_dav_username` to your Nextcloud login in your private
-inventory, then run `ansible-playbook nextcloud_tailnet_dav.yml`. It discovers
-the hypervisor's Tailscale DNS name and uses Tailscale Serve on port 8444.
-The DAV proxy binds to host loopback. The public Nextcloud endpoint continues
-to require client certificates.
-
-The play generates `Nextcloud-DAV.mobileconfig` on your Ansible controller.
-With Tailscale connected on the iPhone, send the profile via AirDrop, open
-it, and install it from Settings. The profile configures Apple Contacts and
-Calendar. Enter a Nextcloud app password when iOS asks. You can create one
-under Nextcloud's personal Security settings. Keep the existing accounts
-until you have confirmed the new ones can sync, then remove the old account
-entries to avoid showing duplicate contacts or calendars.
-
-Verify both a contact edit and a calendar event reach Nextcloud, and test
-with Tailscale disconnected to confirm the private endpoint is unreachable.
-To disable the endpoint, run `sudo tailscale serve --https=8444 off` on the
-hypervisor, using your configured port if you changed it.
-
 ### Nextcloud Office with Collabora
 
 Run `ansible-playbook nextcloud_collabora.yml` to deploy Collabora CODE on
@@ -144,3 +118,42 @@ address. The play checks discovery before reloading the public virtual host.
 
 From a browser with the client certificate, open a document in Nextcloud
 Files, edit and save it, then reopen it to confirm the change persisted.
+
+### Private DAV over WireGuard
+
+`nextcloud_wireguard_dav.yml` sets up WireGuard on the hypervisor and writes
+separate client configurations for macOS, Ubuntu, and iOS under the
+git-ignored `.nextcloud-wireguard/` directory on the controller. Each file
+contains a private key. The server retains a root-only copy so reruns keep
+the same device keys. The clients route only `10.77.0.1/32` through the VPN.
+
+1. Forward UDP `51820` to the hypervisor. The WireGuard endpoint defaults
+   to the public Nextcloud hostname. On Wi-Fi, that endpoint also requires
+   UDP hairpin NAT or a local DNS override pointing it to the hypervisor.
+2. Point the public DNS A record for `dav.mlandt.de` at the router's WAN
+   address. Public TCP port 80 must reach the existing Nginx proxy from
+   Let's Encrypt validation networks. If you set `geoip_shell_enabled: false`,
+   the play turns off an existing geoip-shell installation before validation
+   and leaves it disabled for unattended renewal. If you publish an AAAA record,
+   make sure that IPv6 reachability works as well.
+3. Set `nextcloud_wireguard_dav_username` and, for Zotero,
+   `nextcloud_wireguard_dav_zotero_username` in inventory. Run
+   `ansible-playbook nextcloud_wireguard_dav.yml`. It installs a challenge-only
+   HTTP virtual host in public Nginx, obtains the certificate with Certbot's
+   webroot plugin, and schedules renewal. Use `--skip-tags wireguard_dav_https`
+   to generate the WireGuard configs before public DNS is ready.
+4. Import the freshly generated WireGuard configs. They use the VPN's DNS
+   resolver, which maps `dav.mlandt.de` to `10.77.0.1` and forwards other
+   queries to the hypervisor's resolvers. On Ubuntu, if using `wg-quick`
+   directly, install a resolvconf provider so it can apply the DNS setting.
+5. On iOS, install the generated
+   `Nextcloud-DAV.mobileconfig`, which uses the same profile identifiers as
+   the Tailscale profile. Update Zotero's base URL on both computers to
+   `https://dav.mlandt.de:8444/remote.php/dav/files/zotero_user/`.
+   Keep the same Nextcloud app passwords and verify both workflows.
+
+The DAV proxy binds to the WireGuard address on TCP `8444`. Use the existing public TCP 80 forward for HTTP-01 and the UDP 51820
+forward for WireGuard. Keep TCP 8444 private. After all clients work over WireGuard, set
+`nextcloud_wireguard_dav_enabled: true` in inventory for the main deployment.
+From a LAN SSH connection, run `ansible-playbook remove_tailscale.yml` to
+remove Tailscale and its old DAV proxy from the hypervisor.

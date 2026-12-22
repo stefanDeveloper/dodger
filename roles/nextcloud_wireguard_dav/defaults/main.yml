@@ -1,0 +1,16 @@
+---
+nextcloud_wireguard_endpoint: "{{ nextcloud_domain }}"
+nextcloud_wireguard_port: 51820
+nextcloud_wireguard_prefix: "10.77.0"
+nextcloud_wireguard_address: "{{ nextcloud_wireguard_prefix }}.1"
+nextcloud_wireguard_peers:
+  - {name: macos, address: "{{ nextcloud_wireguard_prefix }}.2"}
+  - {name: ubuntu, address: "{{ nextcloud_wireguard_prefix }}.3"}
+  - {name: ios, address: "{{ nextcloud_wireguard_prefix }}.4"}
+nextcloud_wireguard_output: "{{ playbook_dir }}/.nextcloud-wireguard"
+nextcloud_wireguard_dav_host: "dav.{{ domain }}"
+nextcloud_wireguard_dav_port: 8444
+nextcloud_wireguard_dav_certbot_dir: /etc/letsencrypt-wireguard-dav
+nextcloud_wireguard_dav_certificate_dir: "{{ nextcloud_wireguard_dav_certbot_dir }}/live/{{ nextcloud_wireguard_dav_host }}"
+nextcloud_wireguard_dav_backend: "{{ nextcloud_ipv4_address | default('172.18.0.10') }}"
+nextcloud_wireguard_nginx_sites: "{{ modsec_docker_path | default('/srv/modsecurity-nginx') }}/sites-enabled"

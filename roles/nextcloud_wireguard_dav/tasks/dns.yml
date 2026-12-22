@@ -1,0 +1,54 @@
+---
+- name: Install the WireGuard DNS resolver
+  ansible.builtin.apt:
+    name: dnsmasq-base
+    state: present
+
+- name: Configure split DNS on the WireGuard address
+  ansible.builtin.copy:
+    dest: /etc/wireguard/dodger-dns.conf
+    mode: '0644'
+    content: |
+      bind-interfaces
+      listen-address={{ nextcloud_wireguard_address }}
+      host-record={{ nextcloud_wireguard_dav_host }},{{ nextcloud_wireguard_address }}
+  register: nextcloud_wireguard_dns_config
+
+- name: Install the WireGuard DNS service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nextcloud-wireguard-dns.service
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=DNS resolver for WireGuard DAV clients
+      Requires=wg-quick@wg-dav.service
+      After=wg-quick@wg-dav.service
+      PartOf=wg-quick@wg-dav.service
+
+      [Service]
+      ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/wireguard/dodger-dns.conf
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+  register: nextcloud_wireguard_dns_unit
+
+- name: Enable the WireGuard DNS service
+  ansible.builtin.systemd_service:
+    name: nextcloud-wireguard-dns
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if nextcloud_wireguard_dns_config.changed or nextcloud_wireguard_dns_unit.changed else 'started' }}"
+
+- name: Allow DNS from WireGuard peers when UFW is active
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: wg-dav
+    from_ip: "{{ nextcloud_wireguard_prefix }}.0/24"
+    to_ip: "{{ nextcloud_wireguard_address }}"
+    port: "53"
+    proto: "{{ item }}"
+    comment: Nextcloud WireGuard DNS
+  loop: [udp, tcp]
+  when: "'Status: active' in nextcloud_wireguard_ufw.stdout"

@@ -1,0 +1,10 @@
+[Interface]
+PrivateKey = {{ nextcloud_wireguard_private.results[nextcloud_wireguard_peer_index + 1].content | b64decode | trim }}
+Address = {{ item.address }}/32
+DNS = {{ nextcloud_wireguard_address }}
+
+[Peer]
+PublicKey = {{ nextcloud_wireguard_public.results[0].stdout }}
+AllowedIPs = {{ nextcloud_wireguard_address }}/32
+Endpoint = {{ nextcloud_wireguard_endpoint }}:{{ nextcloud_wireguard_port }}
+PersistentKeepalive = 25

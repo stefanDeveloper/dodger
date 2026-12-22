@@ -1,0 +1,11 @@
+[Interface]
+Address = {{ nextcloud_wireguard_address }}/24
+ListenPort = {{ nextcloud_wireguard_port }}
+PrivateKey = {{ nextcloud_wireguard_private.results[0].content | b64decode | trim }}
+{% for peer in nextcloud_wireguard_peers %}
+
+[Peer]
+# {{ peer.name }}
+PublicKey = {{ nextcloud_wireguard_public.results[loop.index].stdout }}
+AllowedIPs = {{ peer.address }}/32
+{% endfor %}

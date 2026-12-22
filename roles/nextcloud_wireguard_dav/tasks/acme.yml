@@ -1,0 +1,101 @@
+---
+- name: Read public Nginx defaults for certificate issuance
+  ansible.builtin.include_vars:
+    file: "{{ playbook_dir }}/roles/modsecurity_nginx/defaults/main.yml"
+    name: nextcloud_wireguard_nginx_defaults
+
+- name: Install Certbot
+  ansible.builtin.apt:
+    name: certbot
+    state: present
+
+- name: Create the HTTP challenge webroot
+  ansible.builtin.file:
+    path: "{{ nextcloud_wireguard_nginx_sites }}/wireguard-dav-acme{{ item }}"
+    state: directory
+    owner: 101
+    group: 101
+    mode: '0755'
+  loop:
+    - ""
+    - /.well-known
+    - /.well-known/acme-challenge
+
+- name: Install the DAV challenge virtual host on public Nginx
+  ansible.builtin.template:
+    src: acme.conf.j2
+    dest: "{{ nextcloud_wireguard_nginx_sites }}/wireguard-dav-acme.conf"
+    owner: 101
+    group: 101
+    mode: '0644'
+
+- name: Validate the public Nginx configuration
+  ansible.builtin.command: docker exec modsecurity-nginx nginx -t
+  changed_when: false
+
+- name: Reload public Nginx to serve the challenge
+  ansible.builtin.command: docker exec modsecurity-nginx nginx -s reload
+  changed_when: true
+
+- name: Check that Nginx serves the DAV challenge webroot locally
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      probe=$(mktemp "$ACME_WEBROOT/.well-known/acme-challenge/dodger-XXXXXXXX")
+      trap 'rm -f "$probe"' EXIT
+      printf '%s' dodger-acme-probe > "$probe"
+      chmod 0644 "$probe"
+      response=$(curl --fail --silent --show-error --retry 4 --retry-all-errors --retry-delay 1 --max-time 5 \
+        --noproxy '*' --resolve "$DAV_HOST:80:127.0.0.1" \
+        "http://$DAV_HOST/.well-known/acme-challenge/${probe##*/}")
+      test "$response" = dodger-acme-probe
+  environment:
+    ACME_WEBROOT: "{{ nextcloud_wireguard_nginx_sites }}/wireguard-dav-acme"
+    DAV_HOST: "{{ nextcloud_wireguard_dav_host }}"
+  changed_when: false
+
+- name: Apply the disabled GeoIP policy before ACME validation
+  when: not (geoip_shell_enabled | default(true) | bool)
+  block:
+    - name: Locate geoip-shell on the remote PATH
+      ansible.builtin.shell: command -v geoip-shell
+      register: nextcloud_wireguard_geoip_shell
+      changed_when: false
+      failed_when: nextcloud_wireguard_geoip_shell.rc not in [0, 1]
+
+    - name: Turn off geoip-shell
+      ansible.builtin.command:
+        argv:
+          - "{{ nextcloud_wireguard_geoip_shell.stdout | trim }}"
+          - "off"
+      when: nextcloud_wireguard_geoip_shell.rc == 0
+      changed_when: false
+
+- name: Check whether an existing certificate uses a different authenticator
+  ansible.builtin.shell:
+    cmd: |
+      if [ -f "$RENEWAL_CONFIG" ] && ! grep -Eq '^authenticator[[:space:]]*=[[:space:]]*webroot[[:space:]]*$' "$RENEWAL_CONFIG"; then
+        printf '%s\n' change-authenticator
+      fi
+  environment:
+    RENEWAL_CONFIG: "{{ nextcloud_wireguard_dav_certbot_dir }}/renewal/{{ nextcloud_wireguard_dav_host }}.conf"
+  register: nextcloud_wireguard_acme_authenticator
+  changed_when: false
+
+- name: Obtain or renew the private DAV certificate via HTTP-01
+  ansible.builtin.command:
+    argv: >-
+      {{ ['certbot', 'certonly', '--non-interactive', '--agree-tos', '--webroot',
+          '--preferred-challenges', 'http', '--config-dir', nextcloud_wireguard_dav_certbot_dir,
+          '--work-dir', nextcloud_wireguard_dav_certbot_dir ~ '/work',
+          '--logs-dir', nextcloud_wireguard_dav_certbot_dir ~ '/logs',
+          '--webroot-path', nextcloud_wireguard_nginx_sites ~ '/wireguard-dav-acme',
+          '--email', nextcloud_wireguard_acme_email | default(nginx_ca_mail | default(nextcloud_wireguard_nginx_defaults.nginx_ca_mail)),
+          '--cert-name', nextcloud_wireguard_dav_host, '-d', nextcloud_wireguard_dav_host,
+          '--force-renewal' if nextcloud_wireguard_acme_authenticator.stdout == 'change-authenticator' else '--keep-until-expiring'] }}
+  register: nextcloud_wireguard_acme_result
+  changed_when: >-
+    nextcloud_wireguard_acme_result.rc == 0 and
+    'Certificate not yet due for renewal' not in nextcloud_wireguard_acme_result.stdout
+  environment:
+    LC_ALL: C
