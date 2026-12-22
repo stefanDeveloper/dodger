@@ -46,6 +46,12 @@ Replace your IP address in the `inventory.yml` and run the provided Ansible play
 ansible-playbook dodger_deploy.yml
 ```
 
+On an existing hypervisor, this also applies the enabled Nginx mTLS and
+Collabora configuration, then deploys private DAV when
+`nextcloud_tailnet_dav_username` is set. Collabora includes the Nginx reload.
+The main deployment runs the HAProxy pilot only while Nginx mTLS is disabled.
+The focused playbooks below can still be run individually.
+
 ### Nextcloud client certificate pilot
 
 The optional pilot serves `https://<nextcloud_domain>:8443` through HAProxy

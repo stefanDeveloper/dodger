@@ -16,7 +16,7 @@
 - name: Enable the Collabora paths on the Nextcloud virtual host
   ansible.builtin.import_playbook: nextcloud_nginx_mtls.yml
   vars:
-    nextcloud_collabora_enabled: true
+    nextcloud_collabora_render_enabled: true
 
 - name: Connect Nextcloud Office to Collabora
   hosts: hypervisor

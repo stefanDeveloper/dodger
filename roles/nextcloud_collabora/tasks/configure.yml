@@ -63,3 +63,21 @@
       wopi_callback_url: "http://{{ nextcloud_collabora_callback_host }}"
       public_wopi_url: "https://{{ nextcloud_domain }}"
       wopi_url: "http://{{ nextcloud_collabora_ipv4_address }}:9980"
+
+- name: Activate Nextcloud Office and refresh discovery
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - -u
+      - www-data
+      - nextcloud
+      - php
+      - occ
+      - richdocuments:activate-config
+      - "--callback-url=http://{{ nextcloud_collabora_callback_host }}"
+  register: nextcloud_collabora_activation
+  until: nextcloud_collabora_activation.rc == 0
+  retries: 5
+  delay: 5
+  changed_when: false
